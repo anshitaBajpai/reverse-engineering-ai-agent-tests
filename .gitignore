@@ -3,3 +3,9 @@ test-results/
 playwright-report/
 .env
 .env.*
+
+# Your computer's saved copy of the app. GitHub keeps its own in app-copy/github-main.
+app-copy/last-tested/
+# Temporary files made by auto-test.js
+app-copy/now/
+app-copy/changes.diff

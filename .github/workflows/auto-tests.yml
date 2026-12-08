@@ -1,0 +1,222 @@
+name: Write tests for app changes
+
+# Runs auto-test.js against the app's main branch.
+#   Nothing changed    -> stops without using Claude.
+#   Tests pass         -> opens a pull request. Nothing is merged for you.
+#   Some tests fail    -> opens an issue.
+#   The tool breaks    -> this run fails.
+
+on:
+  # Every day at 04:30 UTC.
+  schedule:
+    - cron: '30 4 * * *'
+  # Run by hand from the Actions tab.
+  workflow_dispatch:
+    inputs:
+      note:
+        description: 'Optional: what did you mean to change in the app?'
+        type: string
+        required: false
+
+permissions: {}
+
+# One run at a time. A second run waits for the first.
+concurrency:
+  group: auto-tests
+  cancel-in-progress: false
+
+jobs:
+  # Job 1 runs Claude and the tests. It can't change anything on GitHub.
+  write-tests:
+    name: Write and run tests
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+    outputs:
+      outcome: ${{ steps.tool.outputs.outcome }}
+      app-commit: ${{ steps.app.outputs.commit }}
+    env:
+      # GitHub's own saved copy of the app: app-copy/github-main
+      SAVED_COPY: github-main
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Read-only copy of the app's main branch.
+      - uses: actions/checkout@v7
+        with:
+          repository: anshitaBajpai/Reverse_Engineering_AIAgent
+          ref: main
+          path: app
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      # Move the app out of this project, like on your computer, so Claude can't read it directly.
+      - name: Note the app's commit
+        id: app
+        run: |
+          mv app "$RUNNER_TEMP/app"
+          echo "APP_DIR=$RUNNER_TEMP/app" >> "$GITHUB_ENV"
+          echo "commit=$(git -C "$RUNNER_TEMP/app" rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Is there anything to do?
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_COMMIT: ${{ steps.app.outputs.commit }}
+          RESULT_DIR: ${{ runner.temp }}/check
+        run: |
+          skip() {
+            echo "::notice title=Skipped::$1"
+            exit 0
+          }
+
+          prs=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --limit 200 \
+            --json headRefName,isCrossRepository \
+            --jq '[.[] | select((.isCrossRepository | not) and (.headRefName | startswith("auto-tests/")))] | length')
+          [ "$prs" = "0" ] || skip "A pull request from this workflow is still open. Merge or close it first."
+
+          issues=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --label auto-tests --limit 200 \
+            --json body --jq "[.[] | select(.body | contains(\"$APP_COMMIT\"))] | length")
+          [ "$issues" = "0" ] || skip "There is already an open issue for this app commit."
+
+          node auto-test.js --check
+          [ "$(cat "$RESULT_DIR/outcome.txt")" = "changed" ] || skip "The app has not changed."
+
+          echo "run=true" >> "$GITHUB_OUTPUT"
+
+      - name: Install the app
+        if: steps.decide.outputs.run == 'true'
+        run: cd "$APP_DIR/frontend" && npm install --no-audit --no-fund
+
+      - name: Install the test tools
+        if: steps.decide.outputs.run == 'true'
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      # The only step that gets your Claude token.
+      - name: Write and run the tests
+        id: tool
+        if: steps.decide.outputs.run == 'true'
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          NOTE: ${{ inputs.note }}
+          RESULT_DIR: ${{ runner.temp }}/result
+        run: |
+          if [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]; then
+            echo "::error title=No Claude token::Add a repository secret named CLAUDE_CODE_OAUTH_TOKEN."
+            exit 1
+          fi
+
+          # Text printed by Claude or the tests must not be read as GitHub commands.
+          stop="stop-$(openssl rand -hex 16)"
+          echo "::stop-commands::$stop"
+          node auto-test.js "$NOTE" || true
+          echo "::$stop::"
+
+          outcome=$(cat "$RESULT_DIR/outcome.txt" 2>/dev/null || true)
+          if [ "$outcome" != "passed" ] && [ "$outcome" != "failed" ]; then
+            echo "::error title=The test-writing tool failed::Read the lines above this one. Common causes: the Claude token expired (make a new one with 'claude setup-token'), or your plan's usage limit was reached (the next run tries again)."
+            exit 1
+          fi
+          echo "outcome=$outcome" >> "$GITHUB_OUTPUT"
+
+      - name: Collect the results
+        if: steps.tool.outputs.outcome != ''
+        env:
+          RESULT_DIR: ${{ runner.temp }}/result
+        run: |
+          cp -r "app-copy/$SAVED_COPY" "$RESULT_DIR/github-main"
+          if [ -d e2e/auto ]; then cp -r e2e/auto "$RESULT_DIR/e2e-auto"; fi
+          if [ -d test-results ]; then cp -r test-results "$RESULT_DIR/test-results"; fi
+
+      - uses: actions/upload-artifact@v7
+        if: steps.tool.outputs.outcome != ''
+        with:
+          name: auto-tests-result
+          path: ${{ runner.temp }}/result
+          retention-days: 14
+
+  # Job 2 can write to GitHub. It has no Claude token and never runs the new code.
+  publish:
+    name: Open a pull request or issue
+    needs: write-tests
+    if: needs.write-tests.outputs.outcome != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      APP_COMMIT: ${{ needs.write-tests.outputs.app-commit }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: auto-tests-result
+          path: ${{ runner.temp }}/result
+
+      - name: Open a pull request
+        if: needs.write-tests.outputs.outcome == 'passed'
+        run: |
+          result="$RUNNER_TEMP/result"
+          branch="auto-tests/${APP_COMMIT:0:7}-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+
+          # Take only the new tests and GitHub's saved copy. Nothing else is added.
+          rm -rf e2e/auto app-copy/github-main
+          mkdir -p e2e/auto
+          cp -r "$result/github-main" app-copy/github-main
+          if [ -d "$result/e2e-auto" ]; then cp -r "$result/e2e-auto/." e2e/auto/; fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add -A -- e2e/auto app-copy/github-main
+          git commit -m "Add tests for app commit ${APP_COMMIT:0:7}"
+          git push origin "$branch"
+
+          {
+            echo "Tests for app commit anshitaBajpai/Reverse_Engineering_AIAgent@$APP_COMMIT"
+            echo
+            echo "**All tests passed** in [the run that wrote them]($RUN_URL)."
+            echo "The usual \"E2E tests\" check does not start on this pull request, because GitHub's built-in token opened it. That's expected."
+            echo
+            echo "Before you merge: read the new tests, and check \"Needs your decision\" below."
+            echo "Merging also tells the tool that this version of the app is done."
+            echo
+            cat "$result/report.md"
+          } > "$RUNNER_TEMP/body.md"
+
+          if ! gh pr create --base main --head "$branch" --title "New tests for app commit ${APP_COMMIT:0:7}" --body-file "$RUNNER_TEMP/body.md"; then
+            echo "::error title=Could not open the pull request::In Settings > Actions > General, turn on 'Allow GitHub Actions to create and approve pull requests'."
+            exit 1
+          fi
+
+      - name: Open an issue
+        if: needs.write-tests.outputs.outcome == 'failed'
+        run: |
+          {
+            echo "Some tests failed for app commit anshitaBajpai/Reverse_Engineering_AIAgent@$APP_COMMIT"
+            echo "App commit ID: $APP_COMMIT"
+            echo
+            echo "The tests Claude wrote and the failure details are in the files of [this run]($RUN_URL) (kept for 14 days)."
+            echo "While this issue is open, the workflow skips this app commit."
+            echo
+            cat "$RUNNER_TEMP/result/report.md"
+          } > "$RUNNER_TEMP/body.md"
+
+          gh label create auto-tests --force --color D93F0B --description "From the test-writing workflow"
+          gh issue create --title "Tests failed for app commit ${APP_COMMIT:0:7}" --label auto-tests --body-file "$RUNNER_TEMP/body.md"
