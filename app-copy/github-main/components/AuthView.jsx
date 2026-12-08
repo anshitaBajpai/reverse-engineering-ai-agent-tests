@@ -168,7 +168,7 @@ export default function AuthView({ onAuthenticated, backendStatus }) {
         )}
       </main>
       <p className="auth-footnote">
-        Clone a GitHub repo · split it and · ask how it works
+        Clone a GitHub repo · chunk it · ask how it works
       </p>
     </div>
   );
