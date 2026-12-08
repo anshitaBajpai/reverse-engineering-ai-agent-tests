@@ -13,6 +13,8 @@ export default defineConfig({
     ...devices["Desktop Chrome"],
     baseURL,
     trace: "retain-on-failure",
+    // A picture of the screen at the end of every test, shown in the report.
+    screenshot: "on",
     launchOptions: {
       // Safety: the test browser can only reach this computer, so no test can
       // touch the live site, even by mistake.

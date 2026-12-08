@@ -9,3 +9,5 @@ app-copy/last-tested/
 # Temporary files made by auto-test.js
 app-copy/now/
 app-copy/changes.diff
+# Made by npm run pdf
+test-screenshots.pdf
