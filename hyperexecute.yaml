@@ -3,7 +3,8 @@
 # Docs: https://www.lambdatest.com/support/docs/deep-dive-into-hyperexecute-yaml/
 
 version: 0.1
-runson: linux
+# Windows, because HyperExecute's Linux machines are too old for Playwright (Ubuntu 20.04).
+runson: win
 
 # One machine: the tests share one test account and must run in order.
 concurrency: 1
@@ -27,13 +28,9 @@ env:
   UAT_PASSWORD: ${{.secrets.UAT_PASSWORD}}
   UAT_REPO_URL: ${{.secrets.UAT_REPO_URL}}
 
-cacheKey: '{{ checksum "package-lock.json" }}'
-cacheDirectories:
-  - node_modules
-
 pre:
   - npm ci --no-audit --no-fund
-  - npx playwright install --with-deps chromium
+  - npx playwright install chromium
 
 testDiscovery:
   type: raw
