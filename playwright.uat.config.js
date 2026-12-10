@@ -13,6 +13,11 @@ import { defineConfig, devices } from "@playwright/test";
 const envFile = fileURLToPath(new URL(".env", import.meta.url));
 if (fs.existsSync(envFile)) process.loadEnvFile(envFile);
 
+// HyperExecute may leave "${{...}}" behind for a secret that was never set.
+for (const [name, value] of Object.entries(process.env)) {
+  if (value.startsWith("${{.secrets.")) delete process.env[name];
+}
+
 const missing = ["UAT_URL", "UAT_USERNAME", "UAT_PASSWORD"].filter((name) => !process.env[name]);
 if (missing.length) {
   throw new Error(`Missing ${missing.join(", ")}. Add it to .env, or to GitHub's repository secrets.`);
@@ -31,7 +36,7 @@ export default defineConfig({
   timeout: 2 * 60_000,
   expect: { timeout: 30_000 },
   // No HTML report or trace: both would record the password.
-  reporter: [["list"], ["./pdf-report.js", { file: "uat-screenshots.pdf" }]],
+  reporter: [["list"], ["./pdf-report.js", { file: "uat-screenshots.pdf" }], ["./octane-report.js"]],
   use: {
     ...devices["Desktop Chrome"],
     trace: "off",

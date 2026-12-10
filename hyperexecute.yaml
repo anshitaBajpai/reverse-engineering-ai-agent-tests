@@ -27,6 +27,12 @@ env:
   UAT_USERNAME: ${{.secrets.UAT_USERNAME}}
   UAT_PASSWORD: ${{.secrets.UAT_PASSWORD}}
   UAT_REPO_URL: ${{.secrets.UAT_REPO_URL}}
+  # Optional: sends results to ALM Octane.
+  OCTANE_URL: ${{.secrets.OCTANE_URL}}
+  OCTANE_CLIENT_ID: ${{.secrets.OCTANE_CLIENT_ID}}
+  OCTANE_CLIENT_SECRET: ${{.secrets.OCTANE_CLIENT_SECRET}}
+  OCTANE_SHARED_SPACE_ID: ${{.secrets.OCTANE_SHARED_SPACE_ID}}
+  OCTANE_WORKSPACE_ID: ${{.secrets.OCTANE_WORKSPACE_ID}}
 
 pre:
   - npm ci --no-audit --no-fund
