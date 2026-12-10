@@ -105,6 +105,7 @@ function askClaude(prompt, sessionId) {
       "--tools", "Read,Glob,Grep,Edit,Write",
       "--permission-mode", "dontAsk", // refuse anything not allowed on the next line
       "--allowedTools", "Edit(e2e/auto/**)",
+      "--disallowedTools", "Read(./.env),Read(./.env.*)", // passwords are off limits
       ...(sessionId ? ["--resume", sessionId] : []),
     ],
     { cwd: projectDir, input: prompt, encoding: "utf8", env, maxBuffer: 64 * 1024 * 1024, timeout: 15 * 60_000 },

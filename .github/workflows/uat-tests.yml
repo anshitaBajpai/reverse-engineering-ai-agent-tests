@@ -1,0 +1,117 @@
+name: UAT tests
+
+# Tests the real UAT site. Runs only when you press "Run workflow". Doesn't use Claude.
+on:
+  workflow_dispatch:
+    inputs:
+      where:
+        description: 'Where should the tests run?'
+        type: choice
+        options:
+          - hyperexecute
+          - github
+        default: hyperexecute
+
+permissions:
+  contents: read
+
+# One run at a time: the runs share one test account.
+concurrency:
+  group: uat-tests
+  cancel-in-progress: false
+
+env:
+  UAT_URL: ${{ secrets.UAT_URL }}
+  UAT_USERNAME: ${{ secrets.UAT_USERNAME }}
+  UAT_PASSWORD: ${{ secrets.UAT_PASSWORD }}
+  # Optional: only if the backend has its own address, or to use another test repository.
+  UAT_API_URL: ${{ secrets.UAT_API_URL }}
+  UAT_REPO_URL: ${{ secrets.UAT_REPO_URL }}
+
+jobs:
+  # Sends the tests to HyperExecute, waits for them, and keeps the results.
+  hyperexecute:
+    if: inputs.where == 'hyperexecute'
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check the settings
+        env:
+          LT_USERNAME: ${{ secrets.LT_USERNAME }}
+          LT_ACCESS_KEY: ${{ secrets.LT_ACCESS_KEY }}
+        run: |
+          for name in UAT_URL UAT_USERNAME UAT_PASSWORD LT_USERNAME LT_ACCESS_KEY; do
+            if [ -z "${!name}" ]; then
+              echo "::error title=Missing secret::Add a repository secret named $name."
+              exit 1
+            fi
+          done
+
+      - name: Download the HyperExecute command
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/hyperexecute" https://downloads.lambdatest.com/hyperexecute/linux/hyperexecute
+          chmod +x "$RUNNER_TEMP/hyperexecute"
+
+      # The passwords travel in a separate file that is never uploaded with the code
+      # (.gitignore lists it) and is deleted afterwards.
+      - name: Run the tests on HyperExecute
+        env:
+          LT_USERNAME: ${{ secrets.LT_USERNAME }}
+          LT_ACCESS_KEY: ${{ secrets.LT_ACCESS_KEY }}
+        run: |
+          trap 'rm -f .hyperexecute-secrets' EXIT
+          umask 077
+          {
+            printf 'UAT_URL=%s\n' "$UAT_URL"
+            printf 'UAT_API_URL=%s\n' "$UAT_API_URL"
+            printf 'UAT_USERNAME=%s\n' "$UAT_USERNAME"
+            printf 'UAT_PASSWORD=%s\n' "$UAT_PASSWORD"
+            printf 'UAT_REPO_URL=%s\n' "$UAT_REPO_URL"
+          } > .hyperexecute-secrets
+          "$RUNNER_TEMP/hyperexecute" \
+            --user "$LT_USERNAME" \
+            --key "$LT_ACCESS_KEY" \
+            --config hyperexecute.yaml \
+            --job-secret-file .hyperexecute-secrets \
+            --download-artifacts \
+            --download-artifacts-path "$RUNNER_TEMP/results"
+
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: uat-results
+          path: ${{ runner.temp }}/results
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # The same tests on GitHub's own machine, without HyperExecute.
+  github:
+    if: inputs.where == 'github'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run uat
+
+      - name: Keep the screenshots PDF
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: uat-screenshots
+          path: uat-screenshots.pdf
+          if-no-files-found: ignore
+          retention-days: 14

@@ -4,14 +4,20 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
-import { projectDir } from "./app-dir.js";
+
+const projectDir = path.dirname(fileURLToPath(import.meta.url));
 
 const escapeHtml = (text) =>
   String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 export default class PdfReport {
   results = new Map(); // one entry per test; a retry replaces the earlier try
+
+  constructor(options = {}) {
+    this.fileName = options.file || "test-screenshots.pdf";
+  }
 
   onTestEnd(test, result) {
     this.results.set(test.id, {
@@ -54,7 +60,7 @@ export default class PdfReport {
     <p>${passed} of ${tests.length} tests passed.</p>
     ${pages.join("")}`;
 
-    const file = path.join(projectDir, "test-screenshots.pdf");
+    const file = path.join(projectDir, this.fileName);
     const browser = await chromium.launch();
     try {
       const page = await browser.newPage();

@@ -11,3 +11,13 @@ app-copy/now/
 app-copy/changes.diff
 # Made by npm run pdf
 test-screenshots.pdf
+# Made by npm run uat
+uat-results/
+uat-screenshots.pdf
+# Holds passwords during a HyperExecute run; never uploaded or committed
+.hyperexecute-secrets
+# HyperExecute downloads
+artifacts/
+artifacts-old/
+hyperexecute
+hyperexecute.exe

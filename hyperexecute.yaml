@@ -1,0 +1,58 @@
+# Runs the UAT tests (uat/) on HyperExecute's cloud machines.
+# Started by the "UAT tests" workflow on GitHub; see .github/workflows/uat-tests.yml.
+# Docs: https://www.lambdatest.com/support/docs/deep-dive-into-hyperexecute-yaml/
+
+version: 0.1
+runson: linux
+
+# One machine: the tests share one test account and must run in order.
+concurrency: 1
+autosplit: true
+retryOnFailure: false
+
+globalTimeout: 40
+testSuiteTimeout: 30
+testSuiteStep: 30
+
+runtime:
+  - language: node
+    version: '22'
+
+# Passwords come from the secrets file the workflow writes (--job-secret-file).
+env:
+  CI: 'true'
+  UAT_URL: ${{.secrets.UAT_URL}}
+  UAT_API_URL: ${{.secrets.UAT_API_URL}}
+  UAT_USERNAME: ${{.secrets.UAT_USERNAME}}
+  UAT_PASSWORD: ${{.secrets.UAT_PASSWORD}}
+  UAT_REPO_URL: ${{.secrets.UAT_REPO_URL}}
+
+cacheKey: '{{ checksum "package-lock.json" }}'
+cacheDirectories:
+  - node_modules
+
+pre:
+  - npm ci --no-audit --no-fund
+  - npx playwright install --with-deps chromium
+
+testDiscovery:
+  type: raw
+  mode: local
+  command: ls uat/*.spec.js
+
+testRunnerCommand: npx playwright test $test --config=playwright.uat.config.js
+
+uploadArtefacts:
+  - name: uat-screenshots
+    path:
+      - uat-screenshots.pdf
+  - name: uat-results
+    path:
+      - uat-results/**
+
+# Your UAT site is public, so no tunnel. If it ever moves behind a VPN or firewall,
+# set this to true: the HyperExecute command then opens a tunnel from the machine
+# that starts it (which must itself be able to reach UAT, so not GitHub's machines).
+tunnel: false
+
+jobLabel: ['uat', 'playwright']
