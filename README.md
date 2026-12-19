@@ -1,4 +1,4 @@
-# AI-Driven Test Automation
+# AI-Driven End to End Test Automation
 
 Automated tests for [Reverse Engineering AI Agent](https://github.com/anshitaBajpai/Reverse_Engineering_AIAgent),
 a web app that reads a GitHub repository and answers questions about its code.
