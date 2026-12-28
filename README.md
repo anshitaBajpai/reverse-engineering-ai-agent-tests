@@ -10,7 +10,7 @@ a web app that reads a GitHub repository and answers questions about its code.
 ### 1. Tests the app on every change
 
 End-to-end tests cover sign-in, accounts, adding repositories, asking the AI questions
-and generating documents. The backend is faked, so the tests are fast (under a minute) and never flaky.
+and generating documents. The backend is faked, so the tests are fast (about a minute) and never flaky.
 
 ### 2. Writes new tests with AI
 
