@@ -72,3 +72,20 @@ test("asks for a question instead of sending an empty one", async ({ page }) => 
   await expect(page.getByRole("status")).toContainText("Write a question before asking the agent.");
   expect(requests.filter((r) => r.key === "POST /query/stream")).toHaveLength(0);
 });
+
+test("blocks questions, but not documents, when the daily limit is already used up", async ({
+  page,
+}) => {
+  await mockBackend(page, { ...withProject, "GET /auth/me": me({ queries_used: 10 }) });
+  await openWorkspace(page);
+
+  await expect(
+    page.getByText("You've used all your questions for today. The limit resets tomorrow."),
+  ).toBeVisible();
+  await expect(page.getByLabel("Question")).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Ask agent" })).toBeDisabled();
+
+  // Documents have their own limit.
+  await expect(page.getByText("3 of 3 technical documents left today.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Generate document" })).toBeEnabled();
+});
